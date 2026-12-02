@@ -21,25 +21,23 @@ import edu.wpi.first.math.kinematics.*;
 import edu.wpi.first.math.numbers.N1;
 import edu.wpi.first.math.numbers.N3;
 import edu.wpi.first.units.measure.Angle;
+import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.RobotBase;
 import edu.wpi.first.wpilibj.Timer;
 import edu.wpi.first.wpilibj2.command.Command;
 
 import static edu.wpi.first.units.Units.Degrees;
-import static edu.wpi.first.units.Units.Rotations;
 
 import com.ctre.phoenix6.BaseStatusSignal;
 import com.ctre.phoenix6.StatusSignal;
-import com.ctre.phoenix6.hardware.CANcoder;
 import com.ctre.phoenix6.hardware.ParentDevice;
 import com.ctre.phoenix6.hardware.Pigeon2;
 
 import org.team1507.lib.core.framework.Subsystem1507;
-import org.team1507.lib.core.impl.ctre.Motor1507;
 import org.team1507.lib.core.logging.Telemetry;
+import org.team1507.lib.core.swerve.SwerveAccelLimiter;
 import org.team1507.lib.core.swerve.SwerveModule1507;
-import org.team1507.lib.core.swerve.SwerveModule1507.MathConfig;
-import org.team1507.robot.Constants.RobotMap;
+import org.team1507.robot.Constants;
 import org.team1507.robot.Constants.kSwerve;
 import static org.team1507.robot.Constants.kSwerve.kTuning.*;
 
@@ -77,9 +75,13 @@ public final class Swerve extends Subsystem1507 {
     private final SwerveModuleState[] moduleStates = new SwerveModuleState[4];
     private final SwerveModulePosition[] modulePositions = new SwerveModulePosition[4];
 
-    private final double maxSpeedMetersPerSecond;
-    private final double maxAngularMetersPerSecond;
+    // ------------------------------------------------------------
+    // Acceleration limits
+    // ------------------------------------------------------------
 
+    private final SwerveAccelLimiter accelLimiter =
+        new SwerveAccelLimiter(SwerveConfig.ACCEL_LIMITS, 0.02);
+    private final Supplier<ChassisSpeeds> measuredFieldSpeeds = this::getFieldRelativeSpeeds;
 
     // ------------------------------------------------------------
     // Simulated Data
@@ -100,53 +102,19 @@ public final class Swerve extends Subsystem1507 {
 
     public Swerve() {
         super("Swerve");
-        MathConfig math = new MathConfig(
-            kSwerve.DRIVE_GEAR_RATIO, kSwerve.STEER_GEAR_RATIO,
-            kSwerve.COUPLE_RATIO, kSwerve.WHEEL_RADIUS_METERS
-        );
+        SwerveConfig.checkPastedSettings();
+        for (String problem : SwerveConfig.configProblems()) {
+            DriverStation.reportWarning("[Swerve config] " + problem, false);
+        }
 
-        this.frontLeft = new SwerveModule1507("FrontLeft",
-            new Motor1507("Swerve/FrontLeft/Drive", Motor1507.Type.FX, RobotMap.FL_DRIVE, kSwerve.FRONT_LEFT_DRIVE_CONFIG),
-            new Motor1507("Swerve/FrontLeft/Steer", Motor1507.Type.FX, RobotMap.FL_STEER, kSwerve.FRONT_LEFT_STEER_CONFIG),
-            new CANcoder(RobotMap.FL_ENCODER),
-            new Rotation2d(Rotations.of(RobotMap.FL_ENCODER_OFFSET)),
-            math, kSwerve.DRIVE_METERS_SCALE
-        );
-
-        this.frontRight = new SwerveModule1507("FrontRight",
-            new Motor1507("Swerve/FrontRight/Drive", Motor1507.Type.FX, RobotMap.FR_DRIVE, kSwerve.FRONT_RIGHT_DRIVE_CONFIG),
-            new Motor1507("Swerve/FrontRight/Steer", Motor1507.Type.FX, RobotMap.FR_STEER, kSwerve.FRONT_RIGHT_STEER_CONFIG),
-            new CANcoder(RobotMap.FR_ENCODER),
-            new Rotation2d(Rotations.of(RobotMap.FR_ENCODER_OFFSET)),
-            math, kSwerve.DRIVE_METERS_SCALE
-        );
-
-        this.backLeft = new SwerveModule1507("BackLeft",
-            new Motor1507("Swerve/BackLeft/Drive", Motor1507.Type.FX, RobotMap.BL_DRIVE, kSwerve.BACK_LEFT_DRIVE_CONFIG),
-            new Motor1507("Swerve/BackLeft/Steer", Motor1507.Type.FX, RobotMap.BL_STEER, kSwerve.BACK_LEFT_STEER_CONFIG),
-            new CANcoder(RobotMap.BL_ENCODER),
-            new Rotation2d(Rotations.of(RobotMap.BL_ENCODER_OFFSET)),
-            math, kSwerve.DRIVE_METERS_SCALE
-        );
-
-        this.backRight = new SwerveModule1507("BackRight",
-            new Motor1507("Swerve/BackRight/Drive", Motor1507.Type.FX, RobotMap.BR_DRIVE, kSwerve.BACK_RIGHT_DRIVE_CONFIG),
-            new Motor1507("Swerve/BackRight/Steer", Motor1507.Type.FX, RobotMap.BR_STEER, kSwerve.BACK_RIGHT_STEER_CONFIG),
-            new CANcoder(RobotMap.BR_ENCODER),
-            new Rotation2d(Rotations.of(RobotMap.BR_ENCODER_OFFSET)),
-            math, kSwerve.DRIVE_METERS_SCALE
-        );
-
-        this.pigeon = new Pigeon2(RobotMap.PIGEON2);
-        this.maxSpeedMetersPerSecond = kSwerve.MAX_SPEED;
-        this.maxAngularMetersPerSecond = kSwerve.MAX_ANGULAR_RATE;
+        this.frontLeft  = SwerveConfig.frontLeft();
+        this.frontRight = SwerveConfig.frontRight();
+        this.backLeft   = SwerveConfig.backLeft();
+        this.backRight  = SwerveConfig.backRight();
+        this.kinematics = SwerveConfig.kinematics();
+        this.pigeon     = new Pigeon2(SwerveConfig.pigeonId(), Constants.SWERVE_BUS);
 
         this.yaw = pigeon.getYaw();
-
-        this.kinematics = new SwerveDriveKinematics(
-            kSwerve.FRONT_LEFT_LOCATION, kSwerve.FRONT_RIGHT_LOCATION,
-            kSwerve.BACK_LEFT_LOCATION,  kSwerve.BACK_RIGHT_LOCATION
-        );
 
         this.poseEstimator = new SwerveDrivePoseEstimator(
             kinematics,
@@ -229,11 +197,21 @@ public final class Swerve extends Subsystem1507 {
      * driving in a straight line.
      */
     public void drive(ChassisSpeeds speeds) {
+        // Run through accel limiter (operates on field-relative velocity to avoid
+        // false acceleration signals when the robot rotates while driving straight).
+        Rotation2d heading = getHeading();
+        ChassisSpeeds fieldSpeeds = ChassisSpeeds.fromRobotRelativeSpeeds(speeds, heading);
+        ChassisSpeeds limitedField = accelLimiter.limit(fieldSpeeds, measuredFieldSpeeds, Timer.getFPGATimestamp());
+        speeds = ChassisSpeeds.fromFieldRelativeSpeeds(
+            limitedField.vxMetersPerSecond, limitedField.vyMetersPerSecond,
+            limitedField.omegaRadiansPerSecond, heading);
+        log("AccelLimited", accelLimiter.wasLimited());
+
         lastCommandedSpeeds = speeds;
         SwerveModuleState[] states = kinematics.toSwerveModuleStates(
             ChassisSpeeds.discretize(speeds, 0.02)
         );
-        SwerveDriveKinematics.desaturateWheelSpeeds(states, maxSpeedMetersPerSecond);
+        SwerveDriveKinematics.desaturateWheelSpeeds(states, SwerveConfig.MAX_SPEED);
 
         frontLeft.setDesiredState(states[0]);
         frontRight.setDesiredState(states[1]);
@@ -253,7 +231,7 @@ public final class Swerve extends Subsystem1507 {
         SwerveModuleState[] states = kinematics.toSwerveModuleStates(
             ChassisSpeeds.discretize(speeds, 0.02)
         );
-        SwerveDriveKinematics.desaturateWheelSpeeds(states, maxSpeedMetersPerSecond);
+        SwerveDriveKinematics.desaturateWheelSpeeds(states, SwerveConfig.MAX_SPEED);
 
         frontLeft.setDesiredState(states[0]);
         frontRight.setDesiredState(states[1]);
@@ -263,6 +241,7 @@ public final class Swerve extends Subsystem1507 {
 
     /** Stops all modules immediately. */
     public void stop() {
+        accelLimiter.reset();
         lastCommandedSpeeds = new ChassisSpeeds();
         frontLeft.stop();
         frontRight.stop();
@@ -322,12 +301,12 @@ public final class Swerve extends Subsystem1507 {
 
     /** Returns the configured maximum translational speed in m/s. */
     public double getMaxSpeed() {
-        return maxSpeedMetersPerSecond;
+        return SwerveConfig.MAX_SPEED;
     }
 
     /** Returns the configured maximum angular rate in rad/s. */
     public double getMaxAngular() {
-        return maxAngularMetersPerSecond;
+        return SwerveConfig.MAX_ANGULAR_RATE;
     }
 
     // ============================================================
@@ -427,7 +406,7 @@ public final class Swerve extends Subsystem1507 {
      */
     private double computeOmega(Rotation2d current, Rotation2d desired) {
         double error = MathUtil.angleModulus(desired.minus(current).getRadians());
-        return MathUtil.clamp(error * HEADING_KP, -maxAngularMetersPerSecond, maxAngularMetersPerSecond);
+        return MathUtil.clamp(error * HEADING_KP, -SwerveConfig.MAX_ANGULAR_RATE, SwerveConfig.MAX_ANGULAR_RATE);
     }
 
     /**

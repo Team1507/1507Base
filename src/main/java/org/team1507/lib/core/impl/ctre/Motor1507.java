@@ -8,6 +8,7 @@
 
 package org.team1507.lib.core.impl.ctre;
 
+import com.ctre.phoenix6.CANBus;
 import com.ctre.phoenix6.controls.ControlRequest;
 import com.ctre.phoenix6.controls.DutyCycleOut;
 import com.ctre.phoenix6.controls.PositionDutyCycle;
@@ -39,6 +40,7 @@ public final class Motor1507 {
     private final Object motor;
     private final CtreMotorSignals signals;
     private final String name;
+    private final boolean enableFOC;
 
     // ------------------------------------------------------------
     // Stall detection fields
@@ -91,8 +93,21 @@ public final class Motor1507 {
      * @param configs motor configuration specifications
      */
     public Motor1507(String name, Type type, int canId, MotorConfig... configs) {
+        this(name, type, canId, null, configs);
+    }
+
+    /**
+     * Creates a new motor instance on a specific CAN bus and applies the provided configuration.
+     *
+     * @param name    human-readable motor name
+     * @param type    motor hardware type
+     * @param canId   CAN device ID
+     * @param canBus  CAN bus to use (pass null for the default RIO bus)
+     * @param configs motor configuration specifications
+     */
+    public Motor1507(String name, Type type, int canId, CANBus canBus, MotorConfig... configs) {
         this.name = name;
-        this.motor = createMotor(type, canId);
+        this.motor = createMotor(type, canId, canBus);
         CtreMotorConfigurator.apply(motor, configs);
 
         this.signals = CtreMotorSignals.fromMotor(motor);
@@ -103,6 +118,7 @@ public final class Motor1507 {
         this.stallVelocityThreshold = base.stallVelocityThreshold();
         this.stallTimeSeconds = base.stallTimeSeconds();
         this.simVelocityRps = base.simVelocityRps();
+        this.enableFOC = base.enableFOC();
 
         // Initialize to now so the stall timer starts from a valid baseline.
         // Leaving this at 0 would make (now - 0) = robot uptime on the first loop,
@@ -204,7 +220,7 @@ public final class Motor1507 {
     public void setPositionVoltage(double rotations) {
         simTargetRotations = rotations;
         simStatorCurrent   = 0.0;
-        setControl(new PositionVoltage(rotations));
+        setControl(new PositionVoltage(rotations).withEnableFOC(enableFOC));
     }
 
     /** Commands the motor to a target position using voltage closed-loop with an additional feedforward. */
@@ -214,6 +230,7 @@ public final class Motor1507 {
         setControl(
             new PositionVoltage(rotations)
                 .withFeedForward(ffVolts)
+                .withEnableFOC(enableFOC)
         );
     }
 
@@ -221,7 +238,7 @@ public final class Motor1507 {
     public void setVelocityRPS(double motorRPS) {
         simTargetVelocity = motorRPS;
         simStatorCurrent  = 0.0;
-        setControl(new VelocityVoltage(motorRPS));
+        setControl(new VelocityVoltage(motorRPS).withEnableFOC(enableFOC));
     }
 
     /** Commands the motor to a target velocity in rotations per second with an additional feedforward. */
@@ -231,6 +248,7 @@ public final class Motor1507 {
         setControl(
             new VelocityVoltage(motorRPS)
                 .withFeedForward(ffVolts)
+                .withEnableFOC(enableFOC)
         );
     }
 
@@ -391,10 +409,11 @@ public final class Motor1507 {
         return name + "/" + category + "/" + field;
     }
 
-    private static Object createMotor(Type type, int canId) {
+    private static Object createMotor(Type type, int canId, CANBus canBus) {
+        String busName = (canBus != null) ? canBus.getName() : "";
         return switch (type) {
-            case FX  -> new TalonFX(canId);
-            case FXS -> new TalonFXS(canId);
+            case FX  -> new TalonFX(canId, busName);
+            case FXS -> new TalonFXS(canId, busName);
         };
     }
 }

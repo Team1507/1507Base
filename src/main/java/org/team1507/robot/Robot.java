@@ -23,7 +23,6 @@ import org.team1507.robot.auto.nodes.Nodes;
 import org.team1507.robot.auto.routines.*;
 import org.team1507.robot.Constants.RobotMap;
 import org.team1507.robot.Constants.kQuest;
-import org.team1507.robot.Constants.kSwerve;
 import org.team1507.robot.subsystems.*;
 
 public final class Robot extends LoggedRobot {
@@ -114,8 +113,8 @@ public final class Robot extends LoggedRobot {
                 double rot = MathUtil.applyDeadband(-driver.getRightX(), 0.12);
 
                 return ChassisSpeeds.fromFieldRelativeSpeeds(
-                    x   * kSwerve.MAX_SPEED,
-                    y   * kSwerve.MAX_SPEED,
+                    x   * SwerveConfig.MAX_SPEED,
+                    y   * SwerveConfig.MAX_SPEED,
                     rot * Math.PI,
                     swerve.getHeading()
                 );
