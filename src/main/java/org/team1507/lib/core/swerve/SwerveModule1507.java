@@ -29,7 +29,6 @@ public final class SwerveModule1507 {
 
     public record MathConfig(
         double driveGearRatio,
-        double steerGearRatio,
         double couplingRatio,
         double wheelRadiusMeters
     ) {
@@ -44,7 +43,6 @@ public final class SwerveModule1507 {
     private final Motor1507 steer;
     private final CANcoder encoder;
 
-    private final Rotation2d encoderOffset;
     private final MathConfig math;
     private final double driveMetersScale;
 
@@ -65,7 +63,6 @@ public final class SwerveModule1507 {
         Motor1507 drive,
         Motor1507 steer,
         CANcoder encoder,
-        Rotation2d encoderOffset,
         MathConfig math,
         double driveMetersScale
     ) {
@@ -73,7 +70,6 @@ public final class SwerveModule1507 {
         this.drive = drive;
         this.steer = steer;
         this.encoder = encoder;
-        this.encoderOffset = encoderOffset;
         this.math = math;
         this.driveMetersScale = driveMetersScale;
 
@@ -190,9 +186,9 @@ public final class SwerveModule1507 {
     public void simulationUpdate(double dtSeconds) {
         // Update CANcoder sim state so absPosition signal reads correctly
         CANcoderSimState encoderSim = encoder.getSimState();
-        encoderSim.setRawPosition(
-            simSteerAngleRotations + encoderOffset.getRotations()
-        );
+        // Offset is baked into the CANcoder device (MagnetOffset), so sim mirrors the
+        // module-relative angle directly — no offset math needed here.
+        encoderSim.setRawPosition(simSteerAngleRotations);
         encoderSim.setVelocity(0.0);
 
         // Integrate drive position
@@ -203,18 +199,17 @@ public final class SwerveModule1507 {
     // Observation
     // ============================================================
 
-    /** Returns the current steer angle, corrected for the encoder offset. */
+    /** Returns the current steer angle. The encoder offset is stored on the CANcoder device (MagnetOffset). */
     public Rotation2d getAngle() {
         if (RobotBase.isSimulation()) {
             return Rotation2d.fromRotations(simSteerAngleRotations);
         }
-        double rotations = absPosition.getValue().in(Rotations);
-        return Rotation2d.fromRotations(rotations).minus(encoderOffset);
+        return Rotation2d.fromRotations(absPosition.getValue().in(Rotations));
     }
 
     private double azimuthRotationsRaw() {
         if (RobotBase.isSimulation()) {
-            return simSteerAngleRotations + encoderOffset.getRotations();
+            return simSteerAngleRotations;
         }
         return absPosition.getValue().in(Rotations);
     }
@@ -252,6 +247,16 @@ public final class SwerveModule1507 {
     public void refreshSignals() {
         // no-op — Swerve.periodic() calls BaseStatusSignal.refreshAll(allSignals) for all modules
     }
+
+    // ============================================================
+    // Motor Access
+    // ============================================================
+
+    /** Returns the drive Motor1507. Used by Swerve to track supply current. */
+    public Motor1507 getDriveMotor() { return drive; }
+
+    /** Returns the steer Motor1507. Used by Swerve to track supply current. */
+    public Motor1507 getSteerMotor() { return steer; }
 
     // ============================================================
     // CAN Bus Access (for bus optimization only)

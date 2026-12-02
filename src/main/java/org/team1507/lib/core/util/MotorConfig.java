@@ -10,9 +10,13 @@ package org.team1507.lib.core.util;
 
 import static edu.wpi.first.units.Units.Amps;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import com.ctre.phoenix6.signals.FeedbackSensorSourceValue;
 import com.ctre.phoenix6.signals.ForwardLimitTypeValue;
 import com.ctre.phoenix6.signals.ReverseLimitTypeValue;
+import com.ctre.phoenix6.signals.StaticFeedforwardSignValue;
 
 import edu.wpi.first.units.measure.Current;
 
@@ -70,7 +74,10 @@ public record MotorConfig(
         boolean brakeMode,
         boolean continuousWrap,
 
-        double simVelocityRps
+        double simVelocityRps,
+
+        boolean enableFOC,
+        StaticFeedforwardSignValue staticFeedforwardSign
 ) {
 
     /**
@@ -181,6 +188,9 @@ public record MotorConfig(
         private boolean continuousWrap = false;
 
         private double simVelocityRps = 0.0;
+
+        private boolean enableFOC = false;
+        private StaticFeedforwardSignValue staticFeedforwardSign = null;
 
         // ============================
         // Builder Methods
@@ -520,6 +530,21 @@ public record MotorConfig(
             return this;
         }
 
+        /** Enables FOC (Field-Oriented Control) commutation. Requires Phoenix Pro on the motor. */
+        public Builder withFOC() {
+            this.enableFOC = true;
+            return this;
+        }
+
+        /**
+         * Sets the static feedforward sign for swerve steer motors.
+         * Determines whether kS opposes or aids the direction of motion.
+         */
+        public Builder withStaticFeedforwardSign(StaticFeedforwardSignValue sign) {
+            this.staticFeedforwardSign = sign;
+            return this;
+        }
+
         // ============================
         // Build
         // ============================
@@ -571,8 +596,82 @@ public record MotorConfig(
 
                 continuousWrap,
 
-                simVelocityRps
+                simVelocityRps,
+
+                enableFOC,
+                staticFeedforwardSign
             );
         }
+    }
+
+    // ============================================================
+    // Factory: copy an existing config into a new Builder
+    // ============================================================
+
+    /**
+     * Returns a new Builder pre-populated with every field from {@code original}.
+     * Call the builder methods you want to change, then {@link Builder#build()}.
+     *
+     * <pre>
+     *   MotorConfig custom = MotorConfig.copy(BASE_CONFIG)
+     *       .inverted(true)
+     *       .withRemoteSensorId(encoderId)
+     *       .build();
+     * </pre>
+     */
+    public static Builder copy(MotorConfig original) {
+        Builder b = new Builder();
+        b.slotNumber                = original.slotNumber();
+        b.mode                      = original.mode();
+        b.motorInverted             = original.motorInverted();
+        b.kP                        = original.kP();
+        b.kI                        = original.kI();
+        b.kD                        = original.kD();
+        b.kV                        = original.kV();
+        b.kS                        = original.kS();
+        b.kA                        = original.kA();
+        b.kG                        = original.kG();
+        b.gravityType               = original.gravityType();
+        b.peakForwardVoltage        = original.peakForwardVoltage();
+        b.peakReverseVoltage        = original.peakReverseVoltage();
+        b.statorCurrentLimit        = original.statorCurrentLimit();
+        b.supplyCurrentLimit        = original.supplyCurrentLimit();
+        b.peakForwardTorqueCurrent  = original.peakForwardTorqueCurrent();
+        b.peakReverseTorqueCurrent  = original.peakReverseTorqueCurrent();
+        b.forwardLimitEnable        = original.forwardLimitEnable();
+        b.forwardLimitAutosetEnable = original.forwardLimitAutosetEnable();
+        b.forwardLimitAutosetValue  = original.forwardLimitAutosetValue();
+        b.forwardLimitType          = original.forwardLimitType();
+        b.reverseLimitEnable        = original.reverseLimitEnable();
+        b.reverseLimitAutosetEnable = original.reverseLimitAutosetEnable();
+        b.reverseLimitAutosetValue  = original.reverseLimitAutosetValue();
+        b.reverseLimitType          = original.reverseLimitType();
+        b.feedbackSource            = original.feedback().source();
+        b.feedbackRemoteId          = original.feedback().remoteSensorId();
+        b.rotorToSensorRatio        = original.feedback().rotorToSensorRatio();
+        b.sensorToMechanismRatio    = original.feedback().sensorToMechanismRatio();
+        b.rotorOffset               = original.feedback().rotorOffset();
+        b.stallCurrentThreshold     = original.stallCurrentThreshold();
+        b.stallVelocityThreshold    = original.stallVelocityThreshold();
+        b.stallTimeSeconds          = original.stallTimeSeconds();
+        b.brakeMode                 = original.brakeMode();
+        b.continuousWrap            = original.continuousWrap();
+        b.simVelocityRps            = original.simVelocityRps();
+        b.enableFOC                 = original.enableFOC();
+        b.staticFeedforwardSign     = original.staticFeedforwardSign();
+        return b;
+    }
+
+    // ============================================================
+    // Validation
+    // ============================================================
+
+    /** Returns a list of configuration problems, or empty if the config looks valid. */
+    public List<String> problems() {
+        List<String> problems = new ArrayList<>();
+        if (mode() == ControlMode.TORQUE && !enableFOC()) {
+            problems.add("TORQUE control needs FOC (Phoenix Pro): add .withFOC().");
+        }
+        return problems;
     }
 }

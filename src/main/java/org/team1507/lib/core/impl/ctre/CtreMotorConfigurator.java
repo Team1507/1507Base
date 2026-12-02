@@ -11,6 +11,7 @@ package org.team1507.lib.core.impl.ctre;
 import static edu.wpi.first.units.Units.Amps;
 import static edu.wpi.first.units.Units.Volts;
 
+import com.ctre.phoenix6.StatusCode;
 import com.ctre.phoenix6.configs.*;
 import com.ctre.phoenix6.hardware.TalonFX;
 import com.ctre.phoenix6.hardware.TalonFXS;
@@ -171,6 +172,9 @@ public final class CtreMotorConfigurator {
             slot.kV = config.kV();
             slot.kS = config.kS();
             slot.kA = config.kA();
+            if (config.staticFeedforwardSign() != null) {
+                slot.StaticFeedforwardSign = config.staticFeedforwardSign();
+            }
         }
         applyGravity(config, g -> slot.kG = g, t -> slot.GravityType = t);
     }
@@ -184,6 +188,9 @@ public final class CtreMotorConfigurator {
             slot.kV = config.kV();
             slot.kS = config.kS();
             slot.kA = config.kA();
+            if (config.staticFeedforwardSign() != null) {
+                slot.StaticFeedforwardSign = config.staticFeedforwardSign();
+            }
         }
         applyGravity(config, g -> slot.kG = g, t -> slot.GravityType = t);
     }
@@ -197,6 +204,9 @@ public final class CtreMotorConfigurator {
             slot.kV = config.kV();
             slot.kS = config.kS();
             slot.kA = config.kA();
+            if (config.staticFeedforwardSign() != null) {
+                slot.StaticFeedforwardSign = config.staticFeedforwardSign();
+            }
         }
         applyGravity(config, g -> slot.kG = g, t -> slot.GravityType = t);
     }
@@ -411,5 +421,26 @@ public final class CtreMotorConfigurator {
             System.out.println("[WARN] Failed to apply config to FXS "
                     + motor.getDeviceID() + ": " + status);
         }
+    }
+
+    // ============================================================
+    // RETRY HELPER (for CANcoder and other non-motor devices)
+    // ============================================================
+
+    /**
+     * Applies a CAN configuration, retrying up to 5 times on failure.
+     * Use for CANcoders and other non-motor CTRE devices where a single
+     * missed frame on boot would leave the device unconfigured.
+     *
+     * @param deviceName  human-readable label for log messages
+     * @param apply       lambda that calls {@code device.getConfigurator().apply(...)}
+     */
+    public static void applyWithRetry(String deviceName, java.util.function.Supplier<StatusCode> apply) {
+        StatusCode status = StatusCode.StatusCodeNotInitialized;
+        for (int i = 0; i < 5; i++) {
+            status = apply.get();
+            if (status.isOK()) return;
+        }
+        System.out.println("[WARN] Failed to configure " + deviceName + " after 5 attempts: " + status);
     }
 }
